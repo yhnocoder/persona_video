@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fish 配音调试台</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1c1b19; --mute: #6d6a63; --line: #e3e0d9;
+    --accent: #0b6e69; --accent-ink: #ffffff; --tag: #8a4b00; --tag-bg: #fdf1dc;
+    --ok: #2e7d32; --warn: #b26a00; --bad: #b3261e; --star: #c98a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161614; --panel: #1f1f1c; --ink: #ecebe6; --mute: #9a978f; --line: #33322e;
+      --accent: #4fb8b1; --accent-ink: #0c1f1e; --tag: #f0b860; --tag-bg: #3a2c12;
+      --ok: #7cc77f; --warn: #e3a94b; --bad: #f08a80; --star: #e9b949;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.55 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 4px 10px; }
+  button:hover { border-color: var(--mute); }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; padding: 7px 16px; }
+  button.quiet { border-color: transparent; background: none; color: var(--mute); padding: 4px 6px; }
+  button.quiet:hover { color: var(--ink); }
+  input, select, textarea { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  label { color: var(--mute); font-size: 12px; display: block; margin-bottom: 3px; }
+
+  header { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line);
+           display: flex; align-items: center; gap: 14px; padding: 10px 20px; flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px;
+          border: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mute); }
+  .dot.ready, .dot.done { background: var(--ok); }
+  .dot.starting, .dot.loading, .dot.running { background: var(--warn); animation: pulse 1s infinite; }
+  .dot.error { background: var(--bad); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  header .grow { flex: 1; }
+  #speed { width: 110px; vertical-align: middle; }
+  .stats { display: flex; gap: 14px; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+  .stats b { color: var(--ink); font-weight: 600; }
+  .stats .m { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .stats .bar { width: 44px; height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .stats .bar i { display: block; height: 100%; background: var(--accent); }
+  .stats .hot .bar i { background: var(--warn); } .stats .hot b { color: var(--warn); }
+  #speedOut { font-variant-numeric: tabular-nums; display: inline-block; width: 44px; }
+
+  main { display: grid; grid-template-columns: minmax(340px, 440px) 1fr; gap: 20px; padding: 20px; align-items: start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  #editor { position: sticky; top: 64px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  @media (max-width: 860px) { #editor { position: static; } }
+  #text { width: 100%; min-height: 220px; resize: vertical; font-size: 15px; line-height: 1.7; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+  .tags button { font-size: 12px; padding: 2px 8px; color: var(--tag); background: var(--tag-bg); border-color: transparent;
+                 font-family: ui-monospace, Menlo, monospace; }
+  .row { display: flex; gap: 10px; margin-bottom: 12px; }
+  .row > div { flex: 1; min-width: 0; }
+  .row input, .row select { width: 100%; }
+  .meta { color: var(--mute); font-size: 12px; }
+  .submit { display: flex; align-items: center; gap: 12px; }
+  details { margin: 4px 0 14px; }
+  summary { color: var(--mute); font-size: 12px; cursor: pointer; }
+  details .box { margin-top: 10px; }
+  details textarea { width: 100%; min-height: 64px; }
+
+  #list { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .toolbar { display: flex; gap: 10px; align-items: center; }
+  .toolbar input[type=search] { flex: 1; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card.starred { border-color: var(--star); }
+  .head { display: flex; align-items: center; gap: 10px; color: var(--mute); font-size: 12px; flex-wrap: wrap; }
+  .head .status { color: var(--ink); }
+  .head .grow { flex: 1; }
+  .body { margin: 8px 0; font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .body .t { color: var(--tag); background: var(--tag-bg); border-radius: 4px; padding: 0 4px;
+             font: 12px ui-monospace, Menlo, monospace; }
+  .err { color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
+  audio { width: 100%; height: 34px; margin-top: 2px; }
+  .rates { display: flex; align-items: center; gap: 4px; margin-top: 6px; color: var(--mute); font-size: 12px; }
+  button.rate { font-size: 12px; padding: 1px 8px; border-radius: 99px; font-variant-numeric: tabular-nums; }
+  button.rate.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .foot { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+  .foot input { flex: 1; min-width: 60px; border-color: transparent; background: none; color: var(--mute); }
+  .foot input:focus, .foot input:not(:placeholder-shown) { color: var(--ink); }
+  .star.on { color: var(--star); }
+  .empty { color: var(--mute); text-align: center; padding: 60px 0; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+           padding: 8px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 80vw; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Fish 配音调试台</h1>
+  <span class="pill"><span class="dot" id="fishDot"></span><span id="fishText">…</span></span>
+  <button id="fishBtn">启动服务</button>
+  <span class="meta" id="queue"></span>
+  <span class="grow"></span>
+  <span class="stats" id="stats"></span>
+  <span title="还没有单独调过速度的音频用这个速度">默认速度 <input type="range" id="speed" min="0.8" max="1.4" step="0.05"> <b id="speedOut"></b></span>
+</header>
+
+<main>
+  <section id="editor">
+    <label for="text">文稿 <span class="meta" id="count"></span></label>
+    <textarea id="text" placeholder="要读的文字。标签写在方括号里，前后各留一个空格。"></textarea>
+    <div class="tags" id="tags"></div>
+
+    <div class="row">
+      <div><label for="voice">音色</label><select id="voice"></select></div>
+      <div><label for="seed">种子</label><input id="seed" type="number" min="0" value="42"></div>
+      <div><label for="takes">条数</label><input id="takes" type="number" min="1" max="8" value="1"></div>
+    </div>
+    <div class="row">
+      <div><label for="opening">开头（一条记录的编号；留空则不用）</label><input id="opening" placeholder="在历史记录上点“设为开头”"></div>
+    </div>
+    <div class="meta" id="openingInfo"></div>
+
+    <details>
+      <summary>采样参数与音色管理</summary>
+      <div class="box">
+        <div class="row">
+          <div><label for="temperature">temperature（留空用模型默认 1.0）</label><input id="temperature" type="number" step="0.05" min="0.05" max="2"></div>
+          <div><label for="top_p">top_p（留空用模型默认 0.9）</label><input id="top_p" type="number" step="0.05" min="0.05" max="1"></div>
+        </div>
+        <label>当前音色的参考音频与文本</label>
+        <div class="meta" id="voiceInfo"></div>
+        <div class="row" style="margin-top:12px">
+          <div><label for="vName">新音色名</label><input id="vName"></div>
+          <div style="flex:2"><label for="vAudio">参考音频的完整路径（wav）</label><input id="vAudio"></div>
+        </div>
+        <label for="vText">参考音频的逐字文本</label>
+        <textarea id="vText"></textarea>
+        <div style="margin-top:8px"><button id="vSave">保存音色</button></div>
+      </div>
+    </details>
+
+    <div class="submit">
+      <button class="primary" id="go">生成</button>
+      <span class="meta">⌘/Ctrl + Enter 提交，提交后可以马上改下一条</span>
+    </div>
+  </section>
+
+  <section id="list">
+    <div class="toolbar">
+      <input type="search" id="q" placeholder="搜索文稿或备注">
+      <label style="margin:0"><input type="checkbox" id="onlyStar"> 只看收藏</label>
+    </div>
+    <div id="cards"></div>
+    <div class="empty" id="empty" hidden>还没有记录。在左边写一段文字，点“生成”。</div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const TAGS = ["[pause]", "[long pause]", "[clear throat]", "[laughing]", "[breathy]", "[whispering]",
+              "[panting]", "[groaning]", "[sobbing]", "[speaking a bit faster]", "[excited, passionate]"];
+const FISH = { stopped: "服务未启动", starting: "正在启动…", loading: "正在加载模型…", ready: "服务就绪" };
+const STATUS = { queued: "排队中", running: "生成中…", done: "完成", error: "失败" };
+const RATES = [0.9, 1, 1.1, 1.15, 1.2, 1.3];
+const known = new Map();          // id -> {rev, job, el}
+let voices = {};
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove("show"), 2600); }
+async function api(path, method = "GET", body) {
+  const r = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) { let m = r.statusText; try { const d = (await r.json()).detail; m = typeof d === "string" ? d : JSON.stringify(d); } catch {} throw new Error(m); }
+  return r.json();
+}
+
+/* ---------- editor ---------- */
+const text = $("text");
+for (const k of ["text", "seed", "takes", "temperature", "top_p", "opening"]) {
+  const el = $(k); const saved = localStorage.getItem("ed." + k);
+  if (saved !== null) el.value = saved;
+  el.addEventListener("input", () => localStorage.setItem("ed." + k, el.value));
+}
+function count() {
+  const plain = text.value.replace(/\[[^\]]*\]|<\/?[a-z]+>/g, "");
+  const han = (plain.match(/[一-鿿]/g) || []).length, lat = (plain.match(/[A-Za-z]+/g) || []).length;
+  $("count").textContent = text.value ? `${han} 个汉字` + (lat ? `，${lat} 个英文词` : "") + `，原速约 ${((han + 2 * lat) / 4.6).toFixed(0)} 秒` : "";
+}
+text.addEventListener("input", count); count();
+for (const t of TAGS) {
+  const b = document.createElement("button"); b.type = "button"; b.textContent = t;
+  b.onclick = () => {
+    const a = text.selectionStart, z = text.selectionEnd, v = text.value;
+    const ins = (a > 0 && v[a - 1] !== " " ? " " : "") + t + (v[z] === " " ? "" : " ");
+    text.setRangeText(ins, a, z, "end"); text.focus(); text.dispatchEvent(new Event("input"));
+  };
+  $("tags").append(b);
+}
+function num(id) { const v = $(id).value.trim(); return v === "" ? null : Number(v); }
+async function submit(over = {}) {
+  const body = { text: text.value, voice: $("voice").value, seed: num("seed") ?? 42, takes: num("takes") ?? 1,
+                 temperature: num("temperature"), top_p: num("top_p"), opening: $("opening").value.trim() || null, ...over };
+  if (!body.text.trim()) return toast("先写点文字");
+  try { await api("/api/jobs", "POST", body); poll(); } catch (e) { toast(e.message); }
+}
+$("go").onclick = () => submit();
+document.addEventListener("keydown", e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); submit(); } });
+
+function showVoices() {
+  const sel = $("voice"), cur = sel.value || localStorage.getItem("ed.voice");
+  sel.replaceChildren(...Object.keys(voices).map(n => new Option(n, n)));
+  if (cur in voices) sel.value = cur;
+  const v = voices[sel.value];
+  $("voiceInfo").textContent = v ? `${v.ref_audio}\n${v.ref_text}` : "";
+  $("voiceInfo").style.whiteSpace = "pre-wrap";
+}
+$("voice").onchange = () => { localStorage.setItem("ed.voice", $("voice").value); showVoices(); };
+$("vSave").onclick = async () => {
+  try { await api("/api/voices", "POST", { name: $("vName").value.trim(), ref_audio: $("vAudio").value.trim(), ref_text: $("vText").value });
+        toast("音色已保存"); $("voice").value = $("vName").value.trim(); poll(); }
+  catch (e) { toast(e.message); }
+};
+
+/* ---------- playback speed ----------
+   Every player has its own speed, remembered per record. The slider in the header is only
+   the default for records whose speed was never set. */
+const speed = $("speed");
+speed.value = localStorage.getItem("speed") || "1.1";
+function rateOf(id) { return Number(localStorage.getItem("rate." + id) || speed.value); }
+function showRate(id) {
+  const rec = known.get(id); if (!rec) return;
+  const r = rateOf(id), a = rec.el.querySelector("audio");
+  if (a) { a.preservesPitch = true; a.defaultPlaybackRate = r; if (a.playbackRate !== r) a.playbackRate = r; }
+  for (const b of rec.el.querySelectorAll("button.rate")) b.classList.toggle("on", Math.abs(parseFloat(b.textContent) - r) < 0.001);
+  const d = rec.el.querySelector(".dur"), job = rec.job;
+  d.textContent = job.duration ? `${job.duration.toFixed(1)} 秒` + (r !== 1 ? `（${r.toFixed(2)}× 下 ${(job.duration / r).toFixed(1)} 秒）` : "") : "";
+}
+function applySpeed() {
+  $("speedOut").textContent = Number(speed.value).toFixed(2) + "×";
+  localStorage.setItem("speed", speed.value);
+  for (const id of known.keys()) showRate(id);
+}
+speed.oninput = applySpeed;
+
+/* ---------- history ---------- */
+function clock(ts) { const d = new Date(ts * 1000), p = n => String(n).padStart(2, "0");
+  const today = new Date().toDateString() === d.toDateString();
+  return (today ? "" : `${d.getMonth() + 1}/${d.getDate()} `) + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
+function fillBody(node, s) {
+  node.replaceChildren();
+  for (const part of s.split(/(\[[^\]]*\]|<\/?[a-z]+>)/)) {
+    if (!part) continue;
+    if (/^(\[|<)/.test(part)) { const t = document.createElement("span"); t.className = "t"; t.textContent = part; node.append(t); }
+    else node.append(part);
+  }
+}
+function btn(label, title, fn, cls = "quiet") { const b = document.createElement("button"); b.className = cls; b.textContent = label; b.title = title; b.onclick = fn; return b; }
+
+function render(job) {
+  let rec = known.get(job.id);
+  if (!rec) {
+    const el = document.createElement("article"); el.className = "card";
+    el.innerHTML = `<div class="head"><span class="dot"></span><span class="status"></span><span class="when"></span>
+      <span class="set"></span><span class="dur"></span><span class="took"></span></div>
+      <div class="body"></div><div class="err" hidden></div><div class="player"></div><div class="rates" hidden></div>
+      <div class="foot"></div>`;
+    const rates = el.querySelector(".rates");
+    rates.append("速度 ");
+    for (const r of RATES) rates.append(btn(r.toFixed(2).replace(/0$/, "") + "×", `这条音频按 ${r} 倍播放`, () => { localStorage.setItem("rate." + job.id, r); showRate(job.id); }, "rate"));
+    const foot = el.querySelector(".foot");
+    const star = btn("☆", "收藏", () => api(`/api/jobs/${job.id}`, "PATCH", { star: !rec.job.star }).then(poll)); star.classList.add("star");
+    const note = document.createElement("input"); note.placeholder = "备注…"; note.className = "note";
+    note.onchange = () => api(`/api/jobs/${job.id}`, "PATCH", { note: note.value }).then(poll);
+    foot.append(star, note,
+      btn("载入编辑", "把这条的文字和参数放回左边", () => load(rec.job)),
+      btn("设为开头", "之后提交的每一段都接着这条往下说", () => setOpening(job.id)),
+      btn("换种子重跑", "同样的文字，种子加一", () => submit({ text: rec.job.text, voice: rec.job.voice, seed: rec.job.seed + 1, takes: 1,
+                                                    temperature: rec.job.temperature, top_p: rec.job.top_p, opening: rec.job.opening || null })),
+      btn("复制编号", `复制这条记录的编号 ${job.id}`, () => navigator.clipboard.writeText(job.id).then(() => toast(`已复制 ${job.id}`), () => toast(job.id))),
+      btn("下载", "保存 wav", () => { const a = document.createElement("a"); a.href = `/audio/${job.id}.wav`; a.download = `fish_${job.id}_seed${rec.job.seed}.wav`; a.click(); }),
+      btn("删除", "删除这条记录和音频", async () => { try { await api(`/api/jobs/${job.id}`, "DELETE"); localStorage.removeItem("rate." + job.id); poll(); } catch (e) { toast(e.message); } }));
+    rec = { el }; known.set(job.id, rec);
+  }
+  rec.job = job; rec.rev = job.rev;
+  const el = rec.el;
+  el.classList.toggle("starred", job.star);
+  el.querySelector(".dot").className = "dot " + job.status;
+  el.querySelector(".status").textContent = STATUS[job.status];
+  el.querySelector(".when").textContent = clock(job.created);
+  el.querySelector(".set").textContent = `${job.voice} · 种子 ${job.seed}` + (job.temperature != null ? ` · T ${job.temperature}` : "") + (job.top_p != null ? ` · top_p ${job.top_p}` : "") + (job.opening ? ` · 开头 ${job.opening}` : "");
+  el.querySelector(".took").textContent = job.took ? `生成用了 ${job.took} 秒` : "";
+  fillBody(el.querySelector(".body"), job.text);
+  const err = el.querySelector(".err"); err.hidden = job.status !== "error"; err.textContent = job.error || "";
+  const player = el.querySelector(".player");
+  if (job.status === "done" && !player.firstChild) {
+    const a = document.createElement("audio"); a.controls = true; a.preload = "metadata"; a.src = `/audio/${job.id}.wav`;
+    // browsers reset the rate when a file loads, so it is set again wherever it could be lost
+    a.onloadedmetadata = a.oncanplay = a.onplaying = () => showRate(job.id);
+    a.onplay = () => { showRate(job.id); for (const o of document.querySelectorAll("audio")) if (o !== a) o.pause(); };
+    player.append(a);
+    el.querySelector(".rates").hidden = false;
+  }
+  showRate(job.id);
+  const star = el.querySelector(".star"); star.textContent = job.star ? "★" : "☆"; star.classList.toggle("on", job.star);
+  const note = el.querySelector(".note"); if (document.activeElement !== note) note.value = job.note || "";
+  return rec;
+}
+function setOpening(id, quiet) {
+  $("opening").value = id; localStorage.setItem("ed.opening", id);
+  const o = known.get(id);
+  $("openingInfo").textContent = id ? (o ? "开头：" + o.job.text : "历史里没有这个编号") : "";
+  if (id && !quiet) toast("已设为开头，之后提交的每一段都接着它说");
+}
+function load(job) {
+  text.value = job.text; $("seed").value = job.seed; $("temperature").value = job.temperature ?? ""; $("top_p").value = job.top_p ?? "";
+  if (job.voice in voices) $("voice").value = job.voice;
+  setOpening(job.opening || "", true);
+  for (const k of ["text", "seed", "temperature", "top_p"]) localStorage.setItem("ed." + k, $(k).value);
+  count(); showVoices(); text.focus(); window.scrollTo({ top: 0, behavior: "smooth" });
+}
+function filter() {
+  const q = $("q").value.trim().toLowerCase(), only = $("onlyStar").checked; let shown = 0;
+  for (const { job, el } of known.values()) {
+    const hit = (!only || job.star) && (!q || job.text.toLowerCase().includes(q) || (job.note || "").toLowerCase().includes(q));
+    el.hidden = !hit; shown += hit;
+  }
+  $("empty").hidden = known.size > 0; if (known.size && !shown) { $("empty").hidden = false; $("empty").textContent = "没有符合条件的记录。"; }
+}
+$("q").oninput = filter; $("onlyStar").onchange = filter;
+
+/* ---------- polling ---------- */
+let busy = false;
+async function poll() {
+  if (busy) return; busy = true;
+  try {
+    const s = await api("/api/state");
+    $("fishDot").className = "dot " + (s.fish_error ? "error" : s.fish);
+    $("fishText").textContent = s.fish_error ? "服务出错：" + s.fish_error : FISH[s.fish];
+    $("fishBtn").textContent = s.fish === "stopped" ? "启动服务" : "停止服务";
+    $("fishBtn").dataset.action = s.fish === "stopped" ? "start" : "stop";
+    if (JSON.stringify(s.voices) !== JSON.stringify(voices)) { voices = s.voices; showVoices(); }
+    const ids = new Set(s.jobs.map(j => j.id));
+    for (const [id, rec] of known) if (!ids.has(id)) { rec.el.remove(); known.delete(id); }
+    const changed = s.jobs.filter(j => !known.has(j.id) || known.get(j.id).rev !== j.rev);
+    const fresh = await Promise.all(changed.map(j => api(`/api/jobs/${j.id}`).catch(() => null)));
+    for (const job of fresh) if (job) render(job);
+    const cards = $("cards");                       // keep the page order = newest first
+    s.jobs.forEach((j, i) => { const el = known.get(j.id)?.el; if (el && cards.children[i] !== el) cards.insertBefore(el, cards.children[i] || null); });
+    const waiting = [...known.values()].filter(r => r.job.status === "queued").length, running = [...known.values()].some(r => r.job.status === "running");
+    $("queue").textContent = running || waiting ? `${running ? "1 条生成中" : ""}${running && waiting ? "，" : ""}${waiting ? waiting + " 条排队" : ""}` : "";
+    filter();
+  } catch (e) { $("fishText").textContent = "连不上调试台后端"; $("fishDot").className = "dot error"; }
+  finally { busy = false; }
+}
+$("fishBtn").onclick = async () => { try { await api("/api/fish/" + ($("fishBtn").dataset.action || "start"), "POST"); poll(); } catch (e) { toast(e.message); } };
+// Poll every second while something is happening, every five when idle.
+function active() { return $("fishDot").className.match(/starting|loading/) || [...known.values()].some(r => r.job.status === "queued" || r.job.status === "running"); }
+async function loop() { await poll(); setTimeout(loop, active() ? 1000 : 5000); }
+applySpeed(); loop();
+
+/* ---------- resource meters ---------- */
+function meter(label, value, frac, hot, title) {
+  const m = document.createElement("span"); m.className = "m" + (hot ? " hot" : ""); m.title = title;
+  const bar = document.createElement("span"); bar.className = "bar"; const fill = document.createElement("i");
+  fill.style.width = Math.max(0, Math.min(100, frac * 100)) + "%"; bar.append(fill);
+  const b = document.createElement("b"); b.textContent = value; m.append(label, bar, b); return m;
+}
+async function stats() {
+  try {
+    const s = await api("/api/stats"), gb = n => (n / 2 ** 30).toFixed(1);
+    const out = [meter("内存", `${gb(s.mem_used)} / ${gb(s.mem_total)} GB`, s.mem_used / s.mem_total, s.mem_used / s.mem_total > 0.9 || s.swap_used > 2 ** 30,
+                       "整机已用内存" + (s.swap_used > 2 ** 28 ? `；另有 ${gb(s.swap_used)} GB 交换，说明内存不够用了` : ""))];
+    if (s.fish_mem != null) out.push(meter("Fish", `${gb(s.fish_mem)} GB`, s.fish_mem / s.mem_total, false, "Fish 服务进程占用的内存（含模型权重）"));
+    out.push(meter("CPU", `${Math.round(s.cpu)}%`, s.cpu / 100, s.cpu > 90, "整机 CPU 占用，所有核心平均"));
+    if (s.gpu != null) {
+      // who is using it: anything but Fish taking a real share slows generation down
+      const by = (s.gpu_by || []).map(g => `${g.name} ${Math.round(g.pct)}%`), others = (s.gpu_by || []).filter(g => g.name !== "Fish" && g.pct >= 10);
+      out.push(meter("GPU", `${Math.round(s.gpu)}%` + (by.length ? `（${by.slice(0, 3).join(" · ")}）` : ""), s.gpu / 100, others.some(g => g.pct >= 35),
+                     "GPU 利用率和各进程占用的 GPU 时间。Fish 生成时会接近满载；别的进程占得多，生成就会变慢"));
+    }
+    $("stats").replaceChildren(...out);
+  } catch { $("stats").replaceChildren(); }
+}
+stats(); setInterval(stats, 2000);
+</script>
+</body>
+</html>

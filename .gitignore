@@ -1,0 +1,4 @@
+.venv-tts/
+__pycache__/
+studio/data/
+.DS_Store
